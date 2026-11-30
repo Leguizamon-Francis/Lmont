@@ -6,6 +6,7 @@ import type { EscaneoEnviado } from '@lmont/shared';
 import { api, mensajeDeError } from '../api/client';
 import { buscarPorCodigo, nombreVariante } from '../api/catalogo';
 import { CamaraEnVivo } from '../components/Escaner';
+import { CodigoNuevoDialog } from '../components/CodigoNuevoDialog';
 import { avisarLectura, prepararSonido } from '../escaner/camara';
 
 type Lectura = { id: number; codigo: string; prenda: string | null; ok: boolean; estado: string };
@@ -19,6 +20,7 @@ let siguienteId = 1;
 export function EscanerPage() {
   const [encendida, setEncendida] = useState(false);
   const [lecturas, setLecturas] = useState<Lectura[]>([]);
+  const [codigoNuevo, setCodigoNuevo] = useState<string | null>(null);
 
   const leer = async (codigo: string) => {
     let lectura: Lectura;
@@ -36,7 +38,7 @@ export function EscanerPage() {
         estado: llego
           ? prenda
             ? 'Enviado a la notebook'
-            : 'Enviado a la notebook (ese código no está cargado en ninguna prenda)'
+            : 'Código nuevo: elegí de qué prenda es en la notebook o tocá Cargar'
           : 'No llegó: en la notebook no hay ninguna pantalla de L’Mont abierta y a la vista (Vender, Ingreso, Cambios o Productos).',
       };
     } catch (e) {
@@ -90,7 +92,17 @@ export function EscanerPage() {
           </Box>
           <List disablePadding>
             {lecturas.map((l) => (
-              <ListItem key={l.id} divider>
+              <ListItem
+                key={l.id}
+                divider
+                secondaryAction={
+                  !l.prenda && (
+                    <Button size="small" variant="outlined" onClick={() => setCodigoNuevo(l.codigo)}>
+                      Cargar
+                    </Button>
+                  )
+                }
+              >
                 {l.ok ? <CheckIcon color="success" sx={{ mr: 1.5 }} /> : <WarningIcon color="warning" sx={{ mr: 1.5 }} />}
                 <ListItemText
                   primary={l.prenda ?? l.codigo}
@@ -108,6 +120,20 @@ export function EscanerPage() {
       )}
 
       {lecturas.length === 0 && encendida && <Alert severity="info">Todavía no se leyó ningún código.</Alert>}
+
+      {codigoNuevo && (
+        <CodigoNuevoDialog
+          codigo={codigoNuevo}
+          onClose={() => setCodigoNuevo(null)}
+          onAsignado={(v) => {
+            setCodigoNuevo(null);
+            // La lectura pasa a mostrar la prenda.
+            setLecturas((ls) =>
+              ls.map((l) => (l.codigo === v.codigoBarras ? { ...l, prenda: nombreVariante(v), estado: `${l.estado} · código cargado` } : l)),
+            );
+          }}
+        />
+      )}
     </Stack>
   );
 }

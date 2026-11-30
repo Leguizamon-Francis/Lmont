@@ -25,6 +25,7 @@ import { api, mensajeDeError } from '../api/client';
 import { buscarPorCodigo, nombreVariante, pareceCodigo } from '../api/catalogo';
 import { useCodigosRemotos } from '../escaner/remoto';
 import { AyudaCelular, BotonCamara, type Resultado } from './Escaner';
+import { CodigoNuevoDialog } from './CodigoNuevoDialog';
 
 /** Prenda elegida (viene del lector o del buscador). */
 export type Elegida = Pick<VarianteEncontrada, 'id' | 'color' | 'talle' | 'stock' | 'activo'> & {
@@ -48,6 +49,8 @@ export function BuscadorPrendas(props: {
   const [busqueda, setBusqueda] = useState('');
   const [aviso, setAviso] = useState<string | null>(null);
   const [eligiendo, setEligiendo] = useState<number | null>(null);
+  /** Código escaneado que no está cargado: se pregunta de qué prenda es y después se agrega. */
+  const [codigoNuevo, setCodigoNuevo] = useState<string | null>(null);
 
   // Búsqueda mientras se escribe (no para los códigos de barras: esos se buscan con Enter).
   useEffect(() => {
@@ -81,9 +84,8 @@ export function BuscadorPrendas(props: {
     try {
       const v = await buscarPorCodigo(codigo);
       if (!v) {
-        const texto = `No hay ninguna prenda con el código ${codigo}. Buscala por nombre.`;
-        setAviso(texto);
-        return { ok: false, texto };
+        setCodigoNuevo(codigo);
+        return { ok: true, texto: 'Código nuevo: elegí de qué prenda es' };
       }
       const a = props.onElegir(v);
       setAviso(a);
@@ -111,7 +113,7 @@ export function BuscadorPrendas(props: {
         }
         if (/^\d+$/.test(t)) {
           limpiar();
-          return setAviso(`No hay ninguna prenda con el código ${t}. Buscala por nombre.`);
+          return setCodigoNuevo(t);
         }
       } catch (err) {
         return setAviso(mensajeDeError(err));
@@ -164,6 +166,17 @@ export function BuscadorPrendas(props: {
         </List>
       )}
 
+      {codigoNuevo && (
+        <CodigoNuevoDialog
+          codigo={codigoNuevo}
+          onClose={() => setCodigoNuevo(null)}
+          onAsignado={(v) => {
+            setCodigoNuevo(null);
+            // Si es un producto recién cargado sin stock, el aviso lo explica.
+            elegir(v);
+          }}
+        />
+      )}
       {eligiendo && (
         <ElegirVarianteDialog
           productoId={eligiendo}

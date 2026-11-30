@@ -16,6 +16,7 @@ import {
 import { api, mensajeDeError } from '../../api/client';
 import { buscarPorCodigo, nombreVariante } from '../../api/catalogo';
 import { AyudaCelular, BotonCamara, type Resultado } from '../../components/Escaner';
+import { CodigoNuevoDialog } from '../../components/CodigoNuevoDialog';
 import { useCodigosRemotos } from '../../escaner/remoto';
 import { ClienteSelector, type ClienteElegido } from '../../components/ClienteSelector';
 
@@ -38,6 +39,8 @@ export function CambiosPage() {
   });
   const ultimos = useQuery({ queryKey: ['cambios'], queryFn: () => api<CambioResumen[]>('/cambios') });
 
+  const [codigoNuevo, setCodigoNuevo] = useState<string | null>(null);
+
   /** Busca las ventas de la prenda (lector, cámara o celular). */
   const porCodigo = async (t: string): Promise<Resultado> => {
     setAviso(null);
@@ -50,7 +53,9 @@ export function CambiosPage() {
         setBusqueda({ titulo: `Ventas con ${v.producto.tipo.nombre} ${v.producto.nombre} ${v.color.nombre} ${v.talle.nombre}`, url: `/ventas/buscar?varianteId=${v.id}` });
         return { ok: true, texto: nombreVariante(v) };
       }
-      texto = `No hay ninguna prenda con el código ${t}.`;
+      // Código sin cargar: se asigna a su prenda y después se buscan sus ventas.
+      setCodigoNuevo(t);
+      return { ok: true, texto: 'Código nuevo: elegí de qué prenda es' };
     } catch (err) {
       texto = mensajeDeError(err);
     }
@@ -191,6 +196,17 @@ export function CambiosPage() {
           ))}
         </List>
       </Paper>
+
+      {codigoNuevo && (
+        <CodigoNuevoDialog
+          codigo={codigoNuevo}
+          onClose={() => setCodigoNuevo(null)}
+          onAsignado={(v) => {
+            setCodigoNuevo(null);
+            void porCodigo(v.codigoBarras ?? codigoNuevo);
+          }}
+        />
+      )}
     </Stack>
   );
 }
