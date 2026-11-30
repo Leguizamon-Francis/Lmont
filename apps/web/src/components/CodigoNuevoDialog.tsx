@@ -29,9 +29,17 @@ import { ProductoFormDialog } from '../pages/productos/ProductoFormDialog';
  * Se escaneó un código que no está cargado: se elige de qué prenda es (un producto que ya existe
  * o uno nuevo que se da de alta en el momento) y se le asigna el código a ese color y talle.
  */
-export function CodigoNuevoDialog(props: { codigo: string; onClose: () => void; onAsignado: (v: VarianteEncontrada) => void }) {
+export function CodigoNuevoDialog(props: {
+  codigo: string;
+  onClose: () => void;
+  onAsignado: (v: VarianteEncontrada) => void;
+  /** Al vender: si la prenda figura sin stock, pregunta cuántas hay para poder seguir con la venta. */
+  pedirStock?: boolean;
+}) {
   const [productoId, setProductoId] = useState<number | null>(null);
   const [creando, setCreando] = useState(false);
+  const [sinStock, setSinStock] = useState<VarianteEncontrada | null>(null);
+  const asignado = (v: VarianteEncontrada) => (props.pedirStock && v.stock <= 0 ? setSinStock(v) : props.onAsignado(v));
 
   if (creando) {
     return (
@@ -56,8 +64,10 @@ export function CodigoNuevoDialog(props: { codigo: string; onClose: () => void; 
           </Box>{' '}
           no está cargado en ninguna prenda.
         </Typography>
-        {productoId ? (
-          <ElegirVariante productoId={productoId} codigo={props.codigo} onVolver={() => setProductoId(null)} onAsignado={props.onAsignado} />
+        {sinStock ? (
+          <CargarStock variante={sinStock} onListo={props.onAsignado} />
+        ) : productoId ? (
+          <ElegirVariante productoId={productoId} codigo={props.codigo} onVolver={() => setProductoId(null)} onAsignado={asignado} />
         ) : (
           <ElegirProducto onElegir={setProductoId} onNuevo={() => setCreando(true)} />
         )}
@@ -119,8 +129,11 @@ function ElegirVariante(props: { productoId: number; codigo: string; onVolver: (
   const { data: p, error } = useProducto(props.productoId);
   const [guardando, setGuardando] = useState<number | null>(null);
   const [falla, setFalla] = useState<string | null>(null);
+  /** Prenda elegida que ya tenía otro código: se confirma antes de reemplazarlo. */
+  const [reemplazar, setReemplazar] = useState<Variante | null>(null);
 
   const asignar = async (v: Variante) => {
+    setReemplazar(null);
     setFalla(null);
     setGuardando(v.id);
     try {
@@ -151,6 +164,27 @@ function ElegirVariante(props: { productoId: number; codigo: string; onVolver: (
         </Button>
       </Stack>
       {falla && <Alert severity="error">{falla}</Alert>}
+      {reemplazar && (
+        <Alert
+          severity="warning"
+          action={
+            <Stack direction="row" spacing={1}>
+              <Button color="inherit" size="small" onClick={() => setReemplazar(null)}>
+                No
+              </Button>
+              <Button color="inherit" size="small" variant="outlined" onClick={() => asignar(reemplazar)} loading={guardando === reemplazar.id}>
+                Reemplazar
+              </Button>
+            </Stack>
+          }
+        >
+          {reemplazar.color.nombre} {reemplazar.talle.nombre} ya tiene el código{' '}
+          <Box component="span" sx={{ fontFamily: 'monospace' }}>
+            {reemplazar.codigoBarras}
+          </Box>
+          . ¿Lo reemplazás por el que escaneaste?
+        </Alert>
+      )}
       {p.variantes.length === 0 && (
         <Alert severity="info">
           Este producto todavía no tiene colores y talles. Agregalos desde <RouterLink to={`/productos/${p.id}`}>la ficha del producto</RouterLink> y volvé a
@@ -168,19 +202,83 @@ function ElegirVariante(props: { productoId: number; codigo: string; onVolver: (
               .map((v) => (
                 <Chip
                   key={v.id}
-                  label={v.codigoBarras ? `${v.talle.nombre} · ya tiene código` : v.talle.nombre}
-                  disabled={!!v.codigoBarras || guardando !== null}
-                  variant="outlined"
-                  onClick={() => asignar(v)}
+                  label={v.codigoBarras ? `${v.talle.nombre} · tiene otro código` : v.talle.nombre}
+                  disabled={guardando !== null}
+                  variant={reemplazar?.id === v.id ? 'filled' : 'outlined'}
+                  onClick={() => (v.codigoBarras ? setReemplazar(v) : asignar(v))}
                   sx={{ minHeight: 40, fontSize: 15 }}
                 />
               ))}
           </Box>
         </Box>
       ))}
-      <Typography variant="body2" color="text.secondary">
-        Las que ya tienen código no se pueden elegir: si hace falta cambiarlo, hacelo desde la ficha del producto.
+      {p.variantes.some((v) => v.codigoBarras) && (
+        <Typography variant="body2" color="text.secondary">
+          Si elegís una que ya tiene otro código, te pregunta antes de reemplazarlo.
+        </Typography>
+      )}
+    </Stack>
+  );
+}
+
+/**
+ * La prenda quedó con código pero figura sin stock (por ejemplo, un producto recién cargado):
+ * se pregunta cuántas hay y se ingresan como mercadería, para poder seguir con la venta.
+ */
+function CargarStock({ variante, onListo }: { variante: VarianteEncontrada; onListo: (v: VarianteEncontrada) => void }) {
+  const qc = useQueryClient();
+  const [cantidad, setCantidad] = useState('1');
+  const [guardando, setGuardando] = useState(false);
+  const [falla, setFalla] = useState<string | null>(null);
+  const n = Number(cantidad);
+  const valida = Number.isInteger(n) && n >= 1 && n <= 10000;
+
+  const confirmar = async () => {
+    if (!valida) return;
+    setFalla(null);
+    setGuardando(true);
+    try {
+      await api('/ingresos', {
+        body: {
+          nota: 'Cargado al escanear en una venta',
+          items: [{ varianteId: variante.id, cantidad: n, costoUnitario: variante.producto.precioCompra }],
+        },
+      });
+      for (const k of ['producto', 'productos', 'stock', 'ingresos']) qc.invalidateQueries({ queryKey: [k] });
+      onListo({ ...variante, stock: variante.stock + n });
+    } catch (e) {
+      setFalla(mensajeDeError(e));
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <Stack spacing={2}>
+      <Alert severity="success">
+        Código asignado a {variante.producto.tipo.nombre} {variante.producto.nombre} · {variante.color.nombre} {variante.talle.nombre}.
+      </Alert>
+      <Typography>
+        Esta prenda figura <b>sin stock</b>. ¿Cuántas hay en el local, contando la que estás vendiendo? Se cargan como mercadería que entró y
+        seguís con la venta.
       </Typography>
+      {falla && <Alert severity="error">{falla}</Alert>}
+      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+        <TextField
+          autoFocus
+          label="Cantidad"
+          value={cantidad}
+          onChange={(e) => setCantidad(e.target.value.replace(/\D/g, ''))}
+          onKeyDown={(e) => e.key === 'Enter' && confirmar()}
+          error={!valida}
+          helperText={valida ? ' ' : 'Poné cuántas hay (1 o más)'}
+          slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+          sx={{ maxWidth: 140 }}
+        />
+        <Button variant="contained" onClick={confirmar} loading={guardando} disabled={!valida} sx={{ mt: 1 }}>
+          Cargar y seguir
+        </Button>
+      </Stack>
     </Stack>
   );
 }

@@ -168,6 +168,7 @@ export function BuscadorPrendas(props: {
 
       {codigoNuevo && (
         <CodigoNuevoDialog
+          pedirStock
           codigo={codigoNuevo}
           onClose={() => setCodigoNuevo(null)}
           onAsignado={(v) => {
