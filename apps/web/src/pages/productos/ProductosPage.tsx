@@ -25,6 +25,7 @@ import { buscarPorCodigo, nombreVariante, pareceCodigo, useLista } from '../../a
 import { BotonCamara, type Resultado } from '../../components/Escaner';
 import { useCodigosRemotos } from '../../escaner/remoto';
 import { ProductoFormDialog } from './ProductoFormDialog';
+import { CodigoNuevoDialog } from '../../components/CodigoNuevoDialog';
 
 const POR_PAGINA = 50;
 
@@ -38,6 +39,8 @@ export function ProductosPage() {
 
   const [texto, setTexto] = useState(q);
   const [aviso, setAviso] = useState<string | null>(null);
+  /** Código escaneado que no está cargado: se pregunta de qué prenda es. */
+  const [codigoNuevo, setCodigoNuevo] = useState<string | null>(null);
   const [nuevo, setNuevo] = useState(false);
   const tipos = useLista('tipos');
 
@@ -76,7 +79,7 @@ export function ProductosPage() {
           return;
         }
         if (/^\d+$/.test(t)) {
-          setAviso(`No hay ningún producto con el código ${t}`);
+          setCodigoNuevo(t);
           setTexto('');
           return;
         }
@@ -98,7 +101,8 @@ export function ProductosPage() {
         navigate(`/productos/${v.producto.id}?variante=${v.id}`);
         return { ok: true, texto: nombreVariante(v) };
       }
-      texto = `No hay ningún producto con el código ${codigo}`;
+      setCodigoNuevo(codigo);
+      return { ok: true, texto: 'Código nuevo: elegí de qué prenda es' };
     } catch (err) {
       texto = mensajeDeError(err);
     }
@@ -221,6 +225,16 @@ export function ProductosPage() {
         />
       )}
 
+      {codigoNuevo && (
+        <CodigoNuevoDialog
+          codigo={codigoNuevo}
+          onClose={() => setCodigoNuevo(null)}
+          onAsignado={(v) => {
+            setCodigoNuevo(null);
+            navigate(`/productos/${v.producto.id}?variante=${v.id}`);
+          }}
+        />
+      )}
       {nuevo && <ProductoFormDialog onClose={() => setNuevo(false)} onGuardado={(p) => navigate(`/productos/${p.id}`)} />}
     </Stack>
   );

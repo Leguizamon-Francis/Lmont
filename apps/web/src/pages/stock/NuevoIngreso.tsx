@@ -43,6 +43,7 @@ import {
 import { api, mensajeDeError } from '../../api/client';
 import { buscarPorCodigo, nombreVariante, pareceCodigo } from '../../api/catalogo';
 import { AyudaCelular, BotonCamara, type Resultado } from '../../components/Escaner';
+import { CodigoNuevoDialog, textoAsignado } from '../../components/CodigoNuevoDialog';
 import { useCodigosRemotos } from '../../escaner/remoto';
 import { MontoField } from '../../components/campos';
 
@@ -122,7 +123,8 @@ export function NuevoIngreso() {
     });
   }
 
-  const noCargado = (codigo: string) => `No hay ninguna prenda con el código ${codigo}. Buscala por nombre y cargale el código desde Productos.`;
+  /** Código escaneado que no está cargado: se pregunta de qué prenda es y se suma al ingreso. */
+  const [codigoNuevo, setCodigoNuevo] = useState<string | null>(null);
   const sumarUna = (v: VarianteEncontrada) => {
     sumar(v.producto, [{ ...v, cantidad: 1 }]);
     const texto = `+1 ${nombreVariante(v)}`;
@@ -136,8 +138,8 @@ export function NuevoIngreso() {
     try {
       const v = await buscarPorCodigo(codigo);
       if (v) return { ok: true, texto: sumarUna(v) };
-      setAviso(noCargado(codigo));
-      return { ok: false, texto: noCargado(codigo) };
+      setCodigoNuevo(codigo);
+      return { ok: true, texto: 'Código nuevo: elegí de qué prenda es' };
     } catch (err) {
       const texto = mensajeDeError(err);
       setAviso(texto);
@@ -162,7 +164,7 @@ export function NuevoIngreso() {
         }
         if (/^\d+$/.test(t)) {
           setTexto('');
-          return setAviso(noCargado(t));
+          return setCodigoNuevo(t);
         }
       } catch (err) {
         return setAviso(mensajeDeError(err));
@@ -413,6 +415,18 @@ export function NuevoIngreso() {
             {registrar.error && <Alert severity="error">{mensajeDeError(registrar.error)}</Alert>}
           </Stack>
         </Paper>
+      )}
+
+      {codigoNuevo && (
+        <CodigoNuevoDialog
+          codigo={codigoNuevo}
+          onClose={() => setCodigoNuevo(null)}
+          onAsignado={(v) => {
+            setCodigoNuevo(null);
+            sumarUna(v);
+            setAgregado(`${textoAsignado(v)} · +1 al ingreso`);
+          }}
+        />
       )}
 
       {eligiendo && (
